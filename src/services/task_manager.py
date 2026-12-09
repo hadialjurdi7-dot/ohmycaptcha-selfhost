@@ -6,7 +6,7 @@ import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Protocol
 
@@ -28,7 +28,7 @@ class Task:
     solution: dict[str, Any] | None = None
     error_code: str | None = None
     error_description: str | None = None
-    created_at: datetime = field(default_factory=datetime.utcnow)
+    created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class Solver(Protocol):
@@ -79,12 +79,14 @@ class TaskManager:
             log.error("Task %s failed: %s", task.id, exc)
 
     def _cleanup_expired(self) -> None:
-        now = datetime.utcnow()
-        expired = [
-            tid
-            for tid, t in self._tasks.items()
-            if now - t.created_at > self.TASK_TTL
-        ]
+        now = datetime.now(timezone.utc)
+        expired = []
+        for tid, t in self._tasks.items():
+            created = t.created_at
+            if created.tzinfo is None:  # tasks created before tz-aware change
+                created = created.replace(tzinfo=timezone.utc)
+            if now - created > self.TASK_TTL:
+                expired.append(tid)
         for tid in expired:
             del self._tasks[tid]
 
